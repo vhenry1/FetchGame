@@ -1,0 +1,4 @@
+repository "FetchPrototypeSallie/FetchGame@2475819143606@cloud"
+  path "/"
+    br "/main"
+    co "/main"
