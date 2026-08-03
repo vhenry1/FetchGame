@@ -29,6 +29,7 @@ public sealed class FetchBallLauncher : MonoBehaviour
     private readonly List<SpriteRenderer> trajectoryDots = new List<SpriteRenderer>();
     private Rigidbody2D ballBody;
     private Collider2D ballCollider;
+    private LevelAttemptManager levelManager;
     private Vector2 launchPosition;
     private Vector2 pendingVelocity;
     private bool isDragging;
@@ -50,6 +51,14 @@ public sealed class FetchBallLauncher : MonoBehaviour
             dogTarget = dog != null ? dog.transform : null;
         }
 
+        levelManager = FindFirstObjectByType<LevelAttemptManager>();
+        if (levelManager == null)
+        {
+            levelManager = new GameObject("Level Attempt Manager").AddComponent<LevelAttemptManager>();
+        }
+
+        levelManager.RegisterLauncher(this);
+
         launchPosition = transform.position;
         ballRadius = GetWorldRadius();
         ConfigureBallForAiming();
@@ -58,13 +67,14 @@ public sealed class FetchBallLauncher : MonoBehaviour
 
     private void Update()
     {
-        // R gives the player a quick manual retry.
+        // R restarts the whole level so limited-ball attempts cannot be bypassed by free resets.
         if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
         {
-            ResetShot();
+            levelManager.RestartLevel();
+            return;
         }
 
-        if (goalReached)
+        if (goalReached || levelManager.IsLevelEnded)
         {
             return;
         }
@@ -86,19 +96,19 @@ public sealed class FetchBallLauncher : MonoBehaviour
         ballBody.linearVelocity = Vector2.zero;
         ballBody.angularVelocity = 0f;
         HideTrajectory();
-        Debug.Log("Fetch! The dog got the ball.");
+        levelManager.CompleteLevel();
     }
 
     // Public reset hook for hazards like water.
     public void ResetToLaunch()
     {
-        ResetShot();
+        HandleMissAndMaybeReset();
     }
 
     private void HandlePointerInput()
     {
         // The ball can only be grabbed while it is waiting at the launch point.
-        if (isFlying || aimCamera == null)
+        if (isFlying || aimCamera == null || !levelManager.CanThrow)
         {
             return;
         }
@@ -138,6 +148,12 @@ public sealed class FetchBallLauncher : MonoBehaviour
             return;
         }
 
+        if (!levelManager.TryUseBall())
+        {
+            ResetShot();
+            return;
+        }
+
         isFlying = true;
         stoppedTimer = 0f;
         ballBody.bodyType = RigidbodyType2D.Dynamic;
@@ -162,7 +178,7 @@ public sealed class FetchBallLauncher : MonoBehaviour
 
         if (transform.position.y < resetBelowY)
         {
-            ResetShot();
+            HandleMissAndMaybeReset();
             return;
         }
 
@@ -172,12 +188,23 @@ public sealed class FetchBallLauncher : MonoBehaviour
             stoppedTimer += Time.deltaTime;
             if (stoppedTimer >= stopResetDelay)
             {
-                ResetShot();
+                HandleMissAndMaybeReset();
             }
         }
         else
         {
             stoppedTimer = 0f;
+        }
+    }
+
+    private void HandleMissAndMaybeReset()
+    {
+        var canContinue = levelManager.ResolveMiss();
+        ResetShot();
+
+        if (!canContinue)
+        {
+            HideTrajectory();
         }
     }
 
